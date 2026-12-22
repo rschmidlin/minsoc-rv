@@ -159,7 +159,7 @@ generate:
       slaves:
         mem:
           offset : 0
-          size : 0x20000 # 128 kbytes
+          size : 0x10000 # 64 kbytes
         dbgs:
           offset: 0x1A110000 # std conf Ibex
           size: 0x10000 # 64 kbytes
