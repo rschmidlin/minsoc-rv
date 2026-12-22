@@ -359,6 +359,7 @@
                 /* for "times" */
 #endif
 
+#define CLOCKS_PER_SEC 50000000
 #define Mic_secs_Per_Second     1000000.0
                 /* Berkeley UNIX C returns process times in seconds/HZ */
 

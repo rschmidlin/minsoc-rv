@@ -147,6 +147,50 @@ module ibex_wb
   wire        data_resp_valid;
   wire [31:0] data_resp_rdata;
 
+
+`ifdef RVFI
+  // RISC-V Formal Interface, consumed by ibex_tracer (simulation only).
+  // Enable with the RVFI define, e.g. `fusesoc run --target sim minsoc-rv --RVFI`.
+  wire        rvfi_valid;
+  wire [63:0] rvfi_order;
+  wire [31:0] rvfi_insn;
+  wire        rvfi_trap;
+  wire        rvfi_halt;
+  wire        rvfi_intr;
+  wire [ 1:0] rvfi_mode;
+  wire [ 1:0] rvfi_ixl;
+  wire [ 4:0] rvfi_rs1_addr;
+  wire [ 4:0] rvfi_rs2_addr;
+  wire [ 4:0] rvfi_rs3_addr;
+  wire [31:0] rvfi_rs1_rdata;
+  wire [31:0] rvfi_rs2_rdata;
+  wire [31:0] rvfi_rs3_rdata;
+  wire [ 4:0] rvfi_rd_addr;
+  wire [31:0] rvfi_rd_wdata;
+  wire [31:0] rvfi_pc_rdata;
+  wire [31:0] rvfi_pc_wdata;
+  wire [31:0] rvfi_mem_addr;
+  wire [ 3:0] rvfi_mem_rmask;
+  wire [ 3:0] rvfi_mem_wmask;
+  wire [31:0] rvfi_mem_rdata;
+  wire [31:0] rvfi_mem_wdata;
+  wire [31:0] rvfi_ext_pre_mip;
+  wire [31:0] rvfi_ext_post_mip;
+  wire        rvfi_ext_nmi;
+  wire        rvfi_ext_nmi_int;
+  wire        rvfi_ext_debug_req;
+  wire        rvfi_ext_debug_mode;
+  wire        rvfi_ext_rf_wr_suppress;
+  wire [63:0] rvfi_ext_mcycle;
+  wire [31:0] rvfi_ext_mhpmcounters [10];
+  wire [31:0] rvfi_ext_mhpmcountersh [10];
+  wire        rvfi_ext_ic_scr_key_valid;
+  wire        rvfi_ext_irq_valid;
+  wire        rvfi_ext_expanded_insn_valid;
+  wire [15:0] rvfi_ext_expanded_insn;
+  wire        rvfi_ext_expanded_insn_last;
+`endif
+
   /*
 	 * Ibex Core Instance
 	 */
@@ -263,6 +307,48 @@ module ibex_wb
       // DFT bypass controls
       .scan_rst_ni(1'b1),
 
+`ifdef RVFI
+      // RISC-V Formal Interface
+      .rvfi_valid(rvfi_valid),
+      .rvfi_order(rvfi_order),
+      .rvfi_insn(rvfi_insn),
+      .rvfi_trap(rvfi_trap),
+      .rvfi_halt(rvfi_halt),
+      .rvfi_intr(rvfi_intr),
+      .rvfi_mode(rvfi_mode),
+      .rvfi_ixl(rvfi_ixl),
+      .rvfi_rs1_addr(rvfi_rs1_addr),
+      .rvfi_rs2_addr(rvfi_rs2_addr),
+      .rvfi_rs3_addr(rvfi_rs3_addr),
+      .rvfi_rs1_rdata(rvfi_rs1_rdata),
+      .rvfi_rs2_rdata(rvfi_rs2_rdata),
+      .rvfi_rs3_rdata(rvfi_rs3_rdata),
+      .rvfi_rd_addr(rvfi_rd_addr),
+      .rvfi_rd_wdata(rvfi_rd_wdata),
+      .rvfi_pc_rdata(rvfi_pc_rdata),
+      .rvfi_pc_wdata(rvfi_pc_wdata),
+      .rvfi_mem_addr(rvfi_mem_addr),
+      .rvfi_mem_rmask(rvfi_mem_rmask),
+      .rvfi_mem_wmask(rvfi_mem_wmask),
+      .rvfi_mem_rdata(rvfi_mem_rdata),
+      .rvfi_mem_wdata(rvfi_mem_wdata),
+      .rvfi_ext_pre_mip(rvfi_ext_pre_mip),
+      .rvfi_ext_post_mip(rvfi_ext_post_mip),
+      .rvfi_ext_nmi(rvfi_ext_nmi),
+      .rvfi_ext_nmi_int(rvfi_ext_nmi_int),
+      .rvfi_ext_debug_req(rvfi_ext_debug_req),
+      .rvfi_ext_debug_mode(rvfi_ext_debug_mode),
+      .rvfi_ext_rf_wr_suppress(rvfi_ext_rf_wr_suppress),
+      .rvfi_ext_mcycle(rvfi_ext_mcycle),
+      .rvfi_ext_mhpmcounters(rvfi_ext_mhpmcounters),
+      .rvfi_ext_mhpmcountersh(rvfi_ext_mhpmcountersh),
+      .rvfi_ext_ic_scr_key_valid(rvfi_ext_ic_scr_key_valid),
+      .rvfi_ext_irq_valid(rvfi_ext_irq_valid),
+      .rvfi_ext_expanded_insn_valid(rvfi_ext_expanded_insn_valid),
+      .rvfi_ext_expanded_insn(rvfi_ext_expanded_insn),
+      .rvfi_ext_expanded_insn_last(rvfi_ext_expanded_insn_last),
+`endif
+
       // Lockstep signals (not used in this wrapper)
       .lockstep_cmp_en_o(),
 
@@ -278,6 +364,46 @@ module ibex_wb
       .instr_req_shadow_o (),
       .instr_addr_shadow_o()
   );
+
+`ifdef RVFI
+  /*
+	 * Instruction tracer (simulation only): logs every retired instruction,
+	 * including those served from the I-cache, to trace_core_<hart_id>.log.
+	 * Runtime control: +ibex_tracer_enable=0, +ibex_tracer_file_base=<name>.
+	 */
+  ibex_tracer u_ibex_tracer (
+      .clk_i (clk_i),
+      .rst_ni(rst_ni),
+
+      .hart_id_i(hart_id_i),
+
+      .rvfi_valid(rvfi_valid),
+      .rvfi_order(rvfi_order),
+      .rvfi_insn(rvfi_insn),
+      .rvfi_trap(rvfi_trap),
+      .rvfi_halt(rvfi_halt),
+      .rvfi_intr(rvfi_intr),
+      .rvfi_mode(rvfi_mode),
+      .rvfi_ixl(rvfi_ixl),
+      .rvfi_rs1_addr(rvfi_rs1_addr),
+      .rvfi_rs2_addr(rvfi_rs2_addr),
+      .rvfi_rs3_addr(rvfi_rs3_addr),
+      .rvfi_rs1_rdata(rvfi_rs1_rdata),
+      .rvfi_rs2_rdata(rvfi_rs2_rdata),
+      .rvfi_rs3_rdata(rvfi_rs3_rdata),
+      .rvfi_rd_addr(rvfi_rd_addr),
+      .rvfi_rd_wdata(rvfi_rd_wdata),
+      .rvfi_pc_rdata(rvfi_pc_rdata),
+      .rvfi_pc_wdata(rvfi_pc_wdata),
+      .rvfi_mem_addr(rvfi_mem_addr),
+      .rvfi_mem_rmask(rvfi_mem_rmask),
+      .rvfi_mem_wmask(rvfi_mem_wmask),
+      .rvfi_mem_rdata(rvfi_mem_rdata),
+      .rvfi_mem_wdata(rvfi_mem_wdata),
+      .rvfi_ext_expanded_insn_valid(rvfi_ext_expanded_insn_valid),
+      .rvfi_ext_expanded_insn(rvfi_ext_expanded_insn)
+  );
+`endif
 
   /*
 	 * Instruction Memory Interface to Request/Response Adapter

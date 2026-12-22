@@ -272,7 +272,8 @@ main ()
   printf ("        should be:   DHRYSTONE PROGRAM, 2'ND STRING\n");
   printf ("\n");
 
-  User_Time = End_Time - Begin_Time;
+  // unsigned substraction works well on wrap around
+  User_Time = (unsigned long)End_Time - Begin_Time;
 
 #ifdef RISCV
   User_Insn = End_Insn - Begin_Insn;
@@ -286,7 +287,7 @@ main ()
 		(Cycles_Per_Instruction_x1000 / 10) % 10,
 		(Cycles_Per_Instruction_x1000 / 1) % 10);
 
-  int Dhrystones_Per_Second_Per_MHz = (Number_Of_Runs * 1000000) / User_Time;
+  int Dhrystones_Per_Second_Per_MHz = (Number_Of_Runs * CLOCKS_PER_SEC) / User_Time;
   printf("Dhrystones_Per_Second_Per_MHz: %d\n", Dhrystones_Per_Second_Per_MHz);
 
   int DMIPS_Per_MHz_x1000 = (1000 * Dhrystones_Per_Second_Per_MHz) / 1757;

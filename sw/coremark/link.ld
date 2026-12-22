@@ -8,9 +8,9 @@
 OUTPUT_ARCH(riscv)
 
 MEMORY {
-    /* Reserve 32k for stack at the top */
-    ram : ORIGIN = 0x00000000, LENGTH = 0xF000          /* 54 kB */
-    stack : ORIGIN = 0x0000F000, LENGTH = 0x1000       /* 8 KiB */
+    /* Reserve 4k for stack at the top */
+    ram : ORIGIN = 0x00000000, LENGTH = 0xF000          /* 60 kB */
+    stack : ORIGIN = 0x0000F000, LENGTH = 0x1000       /* 4 KiB */
 }
 
 /* Stack information variables */

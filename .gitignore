@@ -4,3 +4,7 @@ build
 *.elf
 *.dis
 *.a
+*.d
+*.vmem
+*.map
+*.log

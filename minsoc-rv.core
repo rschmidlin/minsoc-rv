@@ -31,6 +31,7 @@ filesets:
     depend:
       - "lowrisc:prim_generic:all"
       - "=verilator_tb_utils-1.1-r2026"
+      - "lowrisc:ibex:ibex_tracer"
   wb_intercon_dep:
     depend:
       - ~wb_intercon-1.2
@@ -98,6 +99,7 @@ targets:
       - clear_ram
       - memfile
       - elf_load
+      - RVFI
 
   synth:
     <<: *default
@@ -112,6 +114,12 @@ targets:
       - memfile
 
 parameters:
+  RVFI:
+    datatype   : bool
+    description: Enable the RVFI port of Ibex and the ibex_tracer instruction trace log (simulation only)
+    paramtype  : vlogdefine
+    scope      : private
+
   clear_ram:
     datatype   : bool
     description: Preset RAM to a known value (0)
@@ -151,7 +159,7 @@ generate:
       slaves:
         mem:
           offset : 0
-          size : 0x10000 # 64 kbytes
+          size : 0x20000 # 128 kbytes
         dbgs:
           offset: 0x1A110000 # std conf Ibex
           size: 0x10000 # 64 kbytes

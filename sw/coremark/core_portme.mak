@@ -32,7 +32,7 @@ AS = riscv64-unknown-elf-as
 # Flag : CFLAGS
 #	Use this flag to define compiler options. Note, you can add compiler options from the command line using XCFLAGS="other flags"
 PORT_CFLAGS = -isystem /usr/lib/picolibc/riscv64-unknown-elf/include -g -march=$(RV_ISA) -mabi=ilp32 -static -mcmodel=medlow -mtune=sifive-3-series \
-  -O0 -falign-functions=16 -funroll-all-loops \
+  -O3 -falign-functions=16 -funroll-all-loops \
 	-finline-functions -falign-jumps=4 \
   -nostdlib -nostartfiles -ffreestanding -mstrict-align \
 	-DTOTAL_DATA_SIZE=2000 -DMAIN_HAS_NOARGC=1 \
@@ -56,11 +56,11 @@ ASFLAGS =
 OFLAG 	= -o
 COUT   	= -c
 
-LFLAGS_END = -L/usr/lib/picolibc/riscv64-unknown-elf/lib/release/rv32im/ilp32 -L$(SW_COMMON) -T $(LINKER_SCRIPT) -Xlinker -Map=$(OPATH)coremark.map $(CRT0) -l$(SW_COMMON_LIB) -lm -lc -lgcc
+LFLAGS_END = -L/usr/lib/picolibc/riscv64-unknown-elf/lib/release/rv32im/ilp32 -L$(SW_COMMON) -T $(LINKER_SCRIPT) -Xlinker -Map=$(OPATH)coremark.map -l$(SW_COMMON_LIB) -lm -lc -lgcc
 # Flag : PORT_SRCS
 # 	Port specific source files can be added here
 #	You may also need cvt.c if the fcvt functions are not provided as intrinsics by your compiler!
-PORT_SRCS = $(PORT_DIR)/core_portme.c $(PORT_DIR)/ee_printf.c $(PORT_DIR)/pcount.c ./barebones/cvt.c
+PORT_SRCS = $(PORT_DIR)/core_portme.c $(PORT_DIR)/ee_printf.c $(PORT_DIR)/pcount.c $(SW_COMMON)/crt0.S ./barebones/cvt.c
 vpath %.c $(PORT_DIR)
 vpath %.s $(PORT_DIR)
 
