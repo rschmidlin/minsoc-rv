@@ -16,6 +16,7 @@
  */
 
 #include "demo_system.h"
+#include "uart.h"
 #include "minsoc_rv_system_conf.h"
 
 #include "dhry.h"
