@@ -65,13 +65,15 @@ targets:
       - wb_intercon
     flow_options:
       tool: verilator
-      verilator_options: [-Wno-fatal, -CFLAGS, -Wno-missing-field-initializers, -CFLAGS, -Wno-reorder, -CFLAGS, -Wno-implicit-fallthrough, --trace, -LDFLAGS, -lelf]
+      verilator_options: [-Wno-fatal, --assert, -CFLAGS, -Wno-missing-field-initializers, -CFLAGS, -Wno-reorder, -CFLAGS, -Wno-implicit-fallthrough, --trace, -LDFLAGS, -lelf]
       iverilog_options:
         - -g2012
 
   lint:
     <<: *default
     flow: lint
+    parameters:
+      - SYNTHESIS=true
     flow_options:
       tool: verilator
       verilator_options:
@@ -112,8 +114,15 @@ targets:
       part: xc7s50csga324-2
     parameters:
       - memfile
+      - SYNTHESIS=true
 
 parameters:
+  SYNTHESIS:
+    datatype   : bool
+    description: Exclude simulation-only code such as the adapter assertions; set by the lint target as Ibex does
+    paramtype  : vlogdefine
+    scope      : private
+
   RVFI:
     datatype   : bool
     description: Enable the RVFI port of Ibex and the ibex_tracer instruction trace log (simulation only)

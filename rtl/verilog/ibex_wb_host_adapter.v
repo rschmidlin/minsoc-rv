@@ -245,10 +245,9 @@ module ibex_wb_host_adapter #(
             // window and must not influence CTI/burst-end decisions.
             if ((!slot1_valid)
            || (!slot2_valid && fifo_empty)
-           || (slot1_valid && !(burst_valid && (slot2_valid || fifo_rd_en))) // if nothing is remaining and fifo is not going to be read, we cannot guarantee two cycles of sequential address
+           || (slot1_valid && !(burst_valid && (slot2_valid || fifo_rd_en))) // even if burst was valid but if nothing is remaining and fifo is not going to be read, we cannot guarantee two cycles of sequential address
            || (slot2_valid && !burst_valid_q)
-           || (fifo_forward && !burst_valid_qq)
-           /*|| (preload_paused && !burst_addr_valid_plpaused)*/) begin
+           || (fifo_forward && !burst_valid_qq)) begin
               wb_cti <= 3'b111;
               preload_buffer_pop <= 1'b1;
               wb_dat_w <= resp_valid ? slot1_wdata : slot0_wdata;
@@ -295,5 +294,70 @@ module ibex_wb_host_adapter #(
     end
   end
 
+`ifndef SYNTHESIS
+  // ---------------------------------------------------------------------------
+  // Simulation-only request/beat ordering assertions
+  //
+  // Immediate assertions: Verilator evaluates them only with --assert (set in
+  // the sim target of minsoc-rv.core); Icarus (-g2012) always does.  They are
+  // unlabeled and concurrent assertions are avoided because Icarus 12 supports
+  // neither; the A1/A2 tags in the messages identify them instead.
+  //
+  // Shadow queue of granted requests in grant order, built from the ports only,
+  // so it checks the FIFO and preload buffer rather than mirroring them.  One
+  // entry is retired per terminated Wishbone beat (ACK or ERR).  Relies on
+  // wb_adr at the terminating edge being the address of that beat (classic /
+  // registered-feedback slaves, not pipelined Wishbone).
+  //
+  // A1: every terminated beat serves the oldest granted request (address,
+  //     direction and, for writes, byte enables), and never fires with no
+  //     request outstanding.  Catches lost, duplicated, reordered or replayed
+  //     requests and beats folded into a burst they do not belong to.
+  // A2: a beat terminated with CTI=010 promises another beat at wb_adr + 4;
+  //     if the next request is already granted it must be that address.
+  //     Flags a burst that runs past an address break at the decision point,
+  //     one beat before A1 sees the wrong beat (tb C19, CoreMark -O3 hang).
+  // ---------------------------------------------------------------------------
+  localparam SH_DEPTH = 16;
+  reg [36:0] sh_q[0:SH_DEPTH-1];  // {we, be, addr}
+  integer sh_wr, sh_rd;
+  wire sh_beat = wb_cyc & wb_stb & (wb_ack | wb_err);
+
+  always @(posedge clk) begin
+    if (rst) begin
+      sh_wr = 0;
+      sh_rd = 0;
+    end else begin
+      if (sh_beat) begin
+        assert (sh_rd != sh_wr)
+        else $error("A1: %m: WB beat at %h with no granted request outstanding", wb_adr);
+
+        if (sh_rd != sh_wr) begin
+          assert (sh_q[sh_rd%SH_DEPTH][31:0] === wb_adr && sh_q[sh_rd%SH_DEPTH][36] === wb_we &&
+                  (!wb_we || sh_q[sh_rd%SH_DEPTH][35:32] === wb_sel))
+          else
+            $error("A1: %m: WB beat at %h (we=%b sel=%b) answers granted request %h (we=%b be=%b)",
+                   wb_adr, wb_we, wb_sel, sh_q[sh_rd%SH_DEPTH][31:0], sh_q[sh_rd%SH_DEPTH][36],
+                   sh_q[sh_rd%SH_DEPTH][35:32]);
+
+          assert (wb_cti != 3'b010 || (sh_rd + 1) == sh_wr ||
+                  sh_q[(sh_rd+1)%SH_DEPTH][31:0] === wb_adr + 32'd4)
+          else
+            $error("A2: %m: burst continues to %h but next granted request is %h",
+                   wb_adr + 32'd4, sh_q[(sh_rd+1)%SH_DEPTH][31:0]);
+
+          sh_rd = sh_rd + 1;
+        end
+      end
+      if (gnt) begin
+        assert (sh_wr - sh_rd < SH_DEPTH)
+        else $error("%m: assertion shadow queue overflow");
+
+        sh_q[sh_wr%SH_DEPTH] = {req_we, req_be, req_addr};
+        sh_wr = sh_wr + 1;
+      end
+    end
+  end
+`endif
 
 endmodule
