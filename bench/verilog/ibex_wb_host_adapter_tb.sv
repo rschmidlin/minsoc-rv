@@ -1556,6 +1556,101 @@ module ibex_wb_host_adapter_tb;
   endtask
 
 
+  // C19: I-cache wrap-around fill after a burst has started.
+  //
+  // Regression for the CoreMark -O3 hang (sw/coremark/README.md).  The request
+  // and ACK timing below is replayed cycle by cycle from the SoC VCD
+  // (minsoc_rv_top, ICache=1) around the fill that put a wrong word into the
+  // I-cache.  The I-cache prefetches 0x71a8..0x71b4, then -- before the first
+  // burst ACK -- re-requests the line critical-word-first: 0x71ac, 0x71a8,
+  // 0x71b0, ...  The step 0x71b4 -> 0x71ac is an address break sitting behind a
+  // running burst.
+  //
+  // Failure mechanism: on the ACK of 0x71b0 the visible window is
+  // slot0=0x71b0, slot1=0x71b4, slot2 empty, and the break 0x71ac is at the
+  // FIFO head.  slot2 is empty and the FIFO is not being forwarded on that
+  // edge (fifo_forward=0), so the FIFO head is never compared (burst_valid_qq
+  // is gated by fifo_forward) and the burst continues.  It is only closed on
+  // the next ACK, after wb_adr has already advanced to 0x71b8: FINISH then
+  // transfers 0x71b8 and returns its data as the response to 0x71ac.  In the
+  // SoC the I-cache stores that word and the CPU loops forever.
+  //
+  // Expected: every response matches its granted address (scoreboard), and
+  // 0x71b8 is transferred on the bus exactly once -- for its own request.
+  reg        c19_window_seen;
+
+  always @(posedge clk) begin
+    if (!rst && dut.wb_state == DUT_BURST && wb_ack &&
+        dut.slot1_valid && !dut.slot2_valid && !dut.fifo_empty && !dut.fifo_forward &&
+        dut.fifo_req_addr != dut.slot1_addr + 32'd4)
+      c19_window_seen = 1'b1;
+  end
+
+  task test_icache_wrap_fill_behind_burst;
+    // Schedule from the SoC VCD (cycle numbers relative to the 0x71a4 grant).
+    // A request is presented from its cycle on and held until granted.
+    localparam integer N = 11;
+    integer    req_cyc  [0:N-1];
+    reg [31:0] req_adr  [0:N-1];
+    integer    idx;
+    integer    cyc;
+    begin
+      start_test("C19: I-cache wrap fill (0x71b4 -> 0x71ac) behind a running burst");
+      stop_ack();
+      c19_window_seen  = 1'b0;
+      watch_addr       = 32'h0000_71b8;
+
+      req_cyc[0]  =  0; req_adr[0]  = 32'h0000_71a4;  // classic transfer in flight
+      req_cyc[1]  =  6; req_adr[1]  = 32'h0000_71a8;  // I-cache prefetch, line 0x71a8
+      req_cyc[2]  =  7; req_adr[2]  = 32'h0000_71ac;
+      req_cyc[3]  =  9; req_adr[3]  = 32'h0000_71b0;  // line 0x71b0
+      req_cyc[4]  = 10; req_adr[4]  = 32'h0000_71b4;
+      req_cyc[5]  = 18; req_adr[5]  = 32'h0000_71ac;  // break: refetch, critical word first
+      req_cyc[6]  = 19; req_adr[6]  = 32'h0000_71a8;  // wrap within the 8-byte line
+      req_cyc[7]  = 20; req_adr[7]  = 32'h0000_71b0;
+      req_cyc[8]  = 21; req_adr[8]  = 32'h0000_71b4;
+      req_cyc[9]  = 25; req_adr[9]  = 32'h0000_71b8;
+      req_cyc[10] = 26; req_adr[10] = 32'h0000_71bc;
+
+      idx = 0;
+      cyc = 0;
+      @(negedge clk);
+      req_we    = 1'b0;
+      req_be    = 4'hf;
+      req_wdata = 32'h0;
+      while ((idx < N || responses_seen < N) && cyc < 120) begin
+        // Slave: one ACK for the classic 0x71a4 (lands on cycle 10), then a
+        // stall until the burst that follows gets its first ACK on cycle 20
+        // and continuous ACKs from there on -- as the SoC RAM behaved.
+        if (cyc == 8)  set_ack_n_beats(1);
+        if (cyc == 18) set_ack_continuous();
+
+        req_valid = (idx < N) && (cyc >= req_cyc[idx]);
+        if (idx < N) req_addr = req_adr[idx];
+        @(posedge clk);
+        if (gnt) idx = idx + 1;
+        cyc = cyc + 1;
+        @(negedge clk);
+      end
+      req_valid = 1'b0;
+      if (idx < N) fail("C19: not all requests were granted");
+
+      wait_responses(N, 60);
+      expect_counts(N, N);
+      check(c19_window_seen,
+            "C19: stimulus did not reach the window slot1 valid / slot2 empty / non-sequential FIFO head");
+      if (watch_addr_beats != 1)
+        $display("  0x71b8 transferred %0d times on the bus", watch_addr_beats);
+      check(watch_addr_beats == 1,
+            "C19: burst ran past 0x71b4 into 0x71b8 although the next request was 0x71ac");
+
+      repeat (8) @(posedge clk);
+      check(resp_valid == 1'b0, "C19: phantom resp_valid after the run drains");
+      check(!wb_cyc, "C19: WB cycle must close after the run drains");
+    end
+  endtask
+
+
   // ===========================================================================
   // E-series: Wishbone bus errors (wb_err)
   //
@@ -1982,7 +2077,7 @@ module ibex_wb_host_adapter_tb;
   // Top-level
   // ---------------------------------------------------------------------------
   // +testcase=<tag> selects a single test; omitting the plusarg runs all.
-  // Tags: C1 C2 C3 C4 C4r C5 C6 supp C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 L1 GAP P6 C17 C18
+  // Tags: C1 C2 C3 C4 C4r C5 C6 supp C7 C8 C9 C10 C11 C12 C13 C14 C15 C16 L1 GAP P6 C17 C18 C19
   //       E1 E2 E3 E4 E5 (Wishbone bus errors)
   // The same plusarg names the VCD file when +vcd is also given (vlog_tb_utils).
   initial begin
@@ -2014,6 +2109,7 @@ module ibex_wb_host_adapter_tb;
     if (testcase_filter == "" || testcase_filter == "GAP")  test_fifo_full_with_req_gap();
     if (testcase_filter == "" || testcase_filter == "C17")  test_fifo_empty_midburst();
     if (testcase_filter == "" || testcase_filter == "C18")  test_midburst_break_with_sequential_after();
+    if (testcase_filter == "" || testcase_filter == "C19")  test_icache_wrap_fill_behind_burst();
     if (testcase_filter == "" || testcase_filter == "P6")   test_finish_no_extra_fifo_rd_en();
     if (testcase_filter == "" || testcase_filter == "E1")   test_classic_err_forwarded_and_continues();
     if (testcase_filter == "" || testcase_filter == "E2")   test_burst_err_aborts_and_continues();

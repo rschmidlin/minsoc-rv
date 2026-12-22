@@ -103,6 +103,7 @@ module ibex_wb_host_adapter #(
   assign burst_addr_valid = (slot1_addr == (slot0_addr + 'd4));
 
   wire fifo_forward;
+
   assign fifo_forward = fifo_rd_en & preload_buffer_pop & ~slot2_valid;
   assign burst_valid  = (burst_addr_valid & burst_be_consistent & burst_rw_consistent);
 
@@ -244,9 +245,10 @@ module ibex_wb_host_adapter #(
             // window and must not influence CTI/burst-end decisions.
             if ((!slot1_valid)
            || (!slot2_valid && fifo_empty)
-           || (slot1_valid && !burst_valid)
+           || (slot1_valid && !(burst_valid && (slot2_valid || fifo_rd_en))) // if nothing is remaining and fifo is not going to be read, we cannot guarantee two cycles of sequential address
            || (slot2_valid && !burst_valid_q)
-           || (fifo_forward && !burst_valid_qq)) begin
+           || (fifo_forward && !burst_valid_qq)
+           /*|| (preload_paused && !burst_addr_valid_plpaused)*/) begin
               wb_cti <= 3'b111;
               preload_buffer_pop <= 1'b1;
               wb_dat_w <= resp_valid ? slot1_wdata : slot0_wdata;
